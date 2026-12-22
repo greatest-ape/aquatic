@@ -64,6 +64,7 @@ pub enum AnnounceEvent {
     Stopped,
     Completed,
     Update,
+    Paused,
 }
 
 impl Default for AnnounceEvent {
