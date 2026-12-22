@@ -57,3 +57,7 @@ debug = true
 [profile.test-fast]
 inherits = "release"
 lto = false
+
+[patch.crates-io]
+glommio = { git = "https://github.com/glommio/glommio.git", rev = "47be471", package = "glommio" }
+
