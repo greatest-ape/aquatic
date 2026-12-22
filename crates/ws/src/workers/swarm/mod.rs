@@ -7,7 +7,7 @@ use std::time::Duration;
 use aquatic_ws_protocol::incoming::InMessage;
 use aquatic_ws_protocol::outgoing::OutMessage;
 use futures::StreamExt;
-use glommio::channels::channel_mesh::{MeshBuilder, Partial, Role, Senders};
+use glommio::channels::channel_mesh::{MeshBuilder, Partial, Senders};
 use glommio::enclose;
 use glommio::prelude::*;
 use glommio::timer::TimerActionRepeat;
@@ -30,16 +30,16 @@ pub async fn run_swarm_worker(
     server_start_instant: ServerStartInstant,
     worker_index: usize,
 ) -> anyhow::Result<()> {
-    let (_, mut control_message_receivers) = control_message_mesh_builder
-        .join(Role::Consumer)
+    let control_message_receivers = control_message_mesh_builder
+        .join_consumer()
         .await
         .map_err(|err| anyhow::anyhow!("join control message mesh: {:#}", err))?;
-    let (_, mut in_message_receivers) = in_message_mesh_builder
-        .join(Role::Consumer)
+    let in_message_receivers = in_message_mesh_builder
+        .join_consumer()
         .await
         .map_err(|err| anyhow::anyhow!("join in message mesh: {:#}", err))?;
-    let (out_message_senders, _) = out_message_mesh_builder
-        .join(Role::Producer)
+    let out_message_senders = out_message_mesh_builder
+        .join_producer()
         .await
         .map_err(|err| anyhow::anyhow!("join out message mesh: {:#}", err))?;
 
@@ -69,14 +69,14 @@ pub async fn run_swarm_worker(
 
     let mut handles = Vec::new();
 
-    for (_, receiver) in control_message_receivers.streams() {
+    for (_, receiver) in control_message_receivers.into_streams() {
         let handle =
             spawn_local(handle_control_message_stream(torrents.clone(), receiver)).detach();
 
         handles.push(handle);
     }
 
-    for (_, receiver) in in_message_receivers.streams() {
+    for (_, receiver) in in_message_receivers.into_streams() {
         let handle = spawn_local(handle_request_stream(
             config.clone(),
             torrents.clone(),

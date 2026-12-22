@@ -13,7 +13,7 @@ use aquatic_ws_protocol::incoming::InMessage;
 use aquatic_ws_protocol::outgoing::OutMessage;
 use arc_swap::ArcSwap;
 use futures::StreamExt;
-use glommio::channels::channel_mesh::{MeshBuilder, Partial, Role};
+use glommio::channels::channel_mesh::{MeshBuilder, Partial};
 use glommio::channels::local_channel::{new_bounded, LocalSender};
 use glommio::channels::shared_channel::ConnectedReceiver;
 use glommio::net::TcpListener;
@@ -70,16 +70,16 @@ pub async fn run_socket_worker(
 
     ::log::info!("created tcp listener");
 
-    let (control_message_senders, _) = control_message_mesh_builder
-        .join(Role::Producer)
+    let control_message_senders = control_message_mesh_builder
+        .join_producer()
         .await
         .map_err(|err| anyhow::anyhow!("join control message mesh: {:#}", err))?;
-    let (in_message_senders, _) = in_message_mesh_builder
-        .join(Role::Producer)
+    let in_message_senders = in_message_mesh_builder
+        .join_producer()
         .await
         .map_err(|err| anyhow::anyhow!("join in message mesh: {:#}", err))?;
-    let (_, mut out_message_receivers) = out_message_mesh_builder
-        .join(Role::Consumer)
+    let out_message_receivers = out_message_mesh_builder
+        .join_consumer()
         .await
         .map_err(|err| anyhow::anyhow!("join out message mesh: {:#}", err))?;
 
@@ -120,7 +120,7 @@ pub async fn run_socket_worker(
     )
     .map_err(|err| anyhow::anyhow!("spawn connection cleaning task: {:#}", err))?;
 
-    for (_, out_message_receiver) in out_message_receivers.streams() {
+    for (_, out_message_receiver) in out_message_receivers.into_streams() {
         spawn_local_into(
             receive_out_messages(out_message_receiver, connection_handles.clone()),
             tq_regular,
