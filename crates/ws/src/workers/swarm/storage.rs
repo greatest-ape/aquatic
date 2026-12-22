@@ -221,7 +221,12 @@ impl TorrentMap {
             info_hash: request.info_hash,
             complete: torrent_data.num_seeders,
             incomplete: torrent_data.num_leechers(),
-            announce_interval: config.protocol.peer_announce_interval,
+            announce_interval: config.protocol.peer_announce_interval
+                + if config.protocol.jitter_interval > 0 {
+                    rng.random_range(1..=config.protocol.jitter_interval)
+                } else {
+                    0
+                },
         });
 
         out_messages.push((request_sender_meta.into(), response));

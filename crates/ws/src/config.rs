@@ -149,6 +149,8 @@ pub struct ProtocolConfig {
     pub max_offers: usize,
     /// Ask peers to announce this often (seconds)
     pub peer_announce_interval: usize,
+    /// Maximum random window added to announce interval (seconds)
+    pub jitter_interval: usize,
 }
 
 impl Default for ProtocolConfig {
@@ -157,6 +159,7 @@ impl Default for ProtocolConfig {
             max_scrape_torrents: 255,
             max_offers: 10,
             peer_announce_interval: 120,
+            jitter_interval: 0,
         }
     }
 }

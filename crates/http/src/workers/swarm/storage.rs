@@ -58,7 +58,12 @@ impl TorrentMaps {
                 AnnounceResponse {
                     complete: seeders,
                     incomplete: leechers,
-                    announce_interval: config.protocol.peer_announce_interval,
+                    announce_interval: config.protocol.peer_announce_interval
+                        + if config.protocol.jitter_interval > 0 {
+                            rng.random_range(1..=config.protocol.jitter_interval)
+                        } else {
+                            0
+                        },
                     peers: ResponsePeerListV4(response_peers),
                     peers6: ResponsePeerListV6(vec![]),
                     warning_message: None,
@@ -77,7 +82,12 @@ impl TorrentMaps {
                 AnnounceResponse {
                     complete: seeders,
                     incomplete: leechers,
-                    announce_interval: config.protocol.peer_announce_interval,
+                    announce_interval: config.protocol.peer_announce_interval
+                        + if config.protocol.jitter_interval > 0 {
+                            rng.random_range(1..=config.protocol.jitter_interval)
+                        } else {
+                            0
+                        },
                     peers: ResponsePeerListV4(vec![]),
                     peers6: ResponsePeerListV6(response_peers),
                     warning_message: None,
