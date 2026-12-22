@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use futures_lite::{Stream, StreamExt};
-use glommio::channels::channel_mesh::{MeshBuilder, Partial, Role};
+use glommio::channels::channel_mesh::{MeshBuilder, Partial};
 use glommio::timer::TimerActionRepeat;
 use glommio::{enclose, prelude::*};
 use rand::{make_rng, rngs::SmallRng};
@@ -24,8 +24,8 @@ pub async fn run_swarm_worker(
     server_start_instant: ServerStartInstant,
     worker_index: usize,
 ) -> anyhow::Result<()> {
-    let (_, mut request_receivers) = request_mesh_builder
-        .join(Role::Consumer)
+    let request_receivers = request_mesh_builder
+        .join_consumer()
         .await
         .map_err(|err| anyhow::anyhow!("join request mesh: {:#}", err))?;
 
@@ -72,7 +72,7 @@ pub async fn run_swarm_worker(
 
     let mut handles = Vec::new();
 
-    for (_, receiver) in request_receivers.streams() {
+    for (_, receiver) in request_receivers.into_streams() {
         let handle = spawn_local(handle_request_stream(
             config.clone(),
             torrents.clone(),

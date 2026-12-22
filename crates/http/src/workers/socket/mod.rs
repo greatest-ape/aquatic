@@ -16,7 +16,7 @@ use aquatic_common::{CanonicalSocketAddr, ServerStartInstant};
 use arc_swap::{ArcSwap, ArcSwapAny};
 use futures_lite::future::race;
 use futures_lite::StreamExt;
-use glommio::channels::channel_mesh::{MeshBuilder, Partial, Role, Senders};
+use glommio::channels::channel_mesh::{MeshBuilder, Partial, Senders};
 use glommio::channels::local_channel::{new_bounded, LocalReceiver, LocalSender};
 use glommio::net::{TcpListener, TcpStream};
 use glommio::timer::TimerActionRepeat;
@@ -76,8 +76,8 @@ pub async fn run_socket_worker(
             .collect::<Vec<_>>()
     };
 
-    let (request_senders, _) = request_mesh_builder
-        .join(Role::Producer)
+    let request_senders = request_mesh_builder
+        .join_producer()
         .await
         .map_err(|err| anyhow::anyhow!("join request mesh: {:#}", err))?;
     let request_senders = Rc::new(request_senders);
