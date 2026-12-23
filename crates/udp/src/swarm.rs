@@ -424,6 +424,20 @@ impl<I: Ip> PeerMap<I> {
             port: request.port,
         };
 
+        let announce_interval = {
+            let max_jitter = config.protocol.announce_interval_max_jitter;
+
+            let jitter = if max_jitter > 0 {
+                rng.random_range(0..=max_jitter)
+            } else {
+                0
+            };
+
+            AnnounceInterval::new(
+                config.protocol.peer_announce_interval.saturating_add(jitter)
+            )
+        };
+
         // Create the response before inserting the peer. This means that we
         // don't have to filter it out from the response peers, and that the
         // reported number of seeders/leechers will not include it
@@ -436,14 +450,7 @@ impl<I: Ip> PeerMap<I> {
                 let response = AnnounceResponse {
                     fixed: AnnounceResponseFixedData {
                         transaction_id: request.transaction_id,
-                        announce_interval: AnnounceInterval::new(
-                            config.protocol.peer_announce_interval
-                                + if config.protocol.jitter_interval > 0 {
-                                    rng.random_range(1..=config.protocol.jitter_interval)
-                                } else {
-                                    0
-                                },
-                        ),
+                        announce_interval,
                         leechers: NumberOfPeers::new(leechers.try_into().unwrap_or(i32::MAX)),
                         seeders: NumberOfPeers::new(seeders.try_into().unwrap_or(i32::MAX)),
                     },
@@ -467,14 +474,7 @@ impl<I: Ip> PeerMap<I> {
                 let response = AnnounceResponse {
                     fixed: AnnounceResponseFixedData {
                         transaction_id: request.transaction_id,
-                        announce_interval: AnnounceInterval::new(
-                            config.protocol.peer_announce_interval
-                                + if config.protocol.jitter_interval > 0 {
-                                    rng.random_range(1..=config.protocol.jitter_interval)
-                                } else {
-                                    0
-                                },
-                        ),
+                        announce_interval,
                         leechers: NumberOfPeers::new(leechers.try_into().unwrap_or(i32::MAX)),
                         seeders: NumberOfPeers::new(seeders.try_into().unwrap_or(i32::MAX)),
                     },
