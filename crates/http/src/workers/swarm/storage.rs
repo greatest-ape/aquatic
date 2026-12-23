@@ -44,6 +44,20 @@ impl TorrentMaps {
         peer_addr: CanonicalSocketAddr,
         request: AnnounceRequest,
     ) -> AnnounceResponse {
+        let announce_interval = {
+            let max_jitter = config.protocol.announce_interval_max_jitter;
+            let jitter = if max_jitter > 0 {
+                rng.random_range(0..=max_jitter)
+            } else {
+                0
+            };
+
+            config
+                .protocol
+                .peer_announce_interval
+                .saturating_add(jitter)
+        };
+
         match peer_addr.get().ip() {
             IpAddr::V4(peer_ip_address) => {
                 let (seeders, leechers, response_peers) =
@@ -58,12 +72,7 @@ impl TorrentMaps {
                 AnnounceResponse {
                     complete: seeders,
                     incomplete: leechers,
-                    announce_interval: config.protocol.peer_announce_interval
-                        + if config.protocol.jitter_interval > 0 {
-                            rng.random_range(1..=config.protocol.jitter_interval)
-                        } else {
-                            0
-                        },
+                    announce_interval,
                     peers: ResponsePeerListV4(response_peers),
                     peers6: ResponsePeerListV6(vec![]),
                     warning_message: None,
@@ -82,12 +91,7 @@ impl TorrentMaps {
                 AnnounceResponse {
                     complete: seeders,
                     incomplete: leechers,
-                    announce_interval: config.protocol.peer_announce_interval
-                        + if config.protocol.jitter_interval > 0 {
-                            rng.random_range(1..=config.protocol.jitter_interval)
-                        } else {
-                            0
-                        },
+                    announce_interval,
                     peers: ResponsePeerListV4(vec![]),
                     peers6: ResponsePeerListV6(response_peers),
                     warning_message: None,

@@ -150,7 +150,7 @@ pub struct ProtocolConfig {
     /// Ask peers to announce this often (seconds)
     pub peer_announce_interval: usize,
     /// Maximum random window added to announce interval (seconds)
-    pub jitter_interval: usize,
+    pub announce_interval_max_jitter: usize,
 }
 
 impl Default for ProtocolConfig {

@@ -216,17 +216,26 @@ impl TorrentMap {
             }
         }
 
+        let announce_interval = {
+            let max_jitter = config.protocol.announce_interval_max_jitter;
+            let jitter = if max_jitter > 0 {
+                rng.random_range(0..=max_jitter)
+            } else {
+                0
+            };
+
+            config
+                .protocol
+                .peer_announce_interval
+                .saturating_add(jitter)
+        };
+
         let response = OutMessage::AnnounceResponse(AnnounceResponse {
             action: AnnounceAction::Announce,
             info_hash: request.info_hash,
             complete: torrent_data.num_seeders,
             incomplete: torrent_data.num_leechers(),
-            announce_interval: config.protocol.peer_announce_interval
-                + if config.protocol.jitter_interval > 0 {
-                    rng.random_range(1..=config.protocol.jitter_interval)
-                } else {
-                    0
-                },
+            announce_interval,
         });
 
         out_messages.push((request_sender_meta.into(), response));
