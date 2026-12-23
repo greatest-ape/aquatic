@@ -258,7 +258,7 @@ impl RequestParseError {
 mod tests {
     use std::num::NonZeroU16;
 
-use quickcheck::TestResult;
+    use quickcheck::TestResult;
     use quickcheck_macros::quickcheck;
     use zerocopy::network_endian::{I32, I64};
 
@@ -389,7 +389,7 @@ use quickcheck::TestResult;
         // https://libtorrent.org/udp_tracker_protocol.html
         request_bytes.extend(123i64.to_be_bytes()); // ConnectionId
         request_bytes.extend(1i32.to_be_bytes()); // Action (1 = announce)
-        request_bytes.extend(33i32.to_be_bytes());  // Transaction ID
+        request_bytes.extend(33i32.to_be_bytes()); // Transaction ID
         request_bytes.extend([1; 20]); // Info hash
         request_bytes.extend([2; 20]); // Peer id
         request_bytes.extend(1i64.to_be_bytes()); // Downloaded
@@ -416,7 +416,7 @@ use quickcheck::TestResult;
                 ip_address,
                 key,
                 peers_wanted,
-                port 
+                port,
             })) => {
                 assert_eq!(connection_id, ConnectionId::new(123));
                 assert_eq!(action_placeholder, AnnounceActionPlaceholder::Announce);

@@ -434,7 +434,10 @@ impl<I: Ip> PeerMap<I> {
             };
 
             AnnounceInterval::new(
-                config.protocol.peer_announce_interval.saturating_add(jitter)
+                config
+                    .protocol
+                    .peer_announce_interval
+                    .saturating_add(jitter),
             )
         };
 
