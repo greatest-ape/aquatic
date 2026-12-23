@@ -4,6 +4,10 @@
 
 ### General
 
+#### Added
+
+* Implement optional random announce interval jitter
+
 #### Changed
 
 * [Monotonicity errors](https://doc.rust-lang.org/std/time/struct.Instant.html)
