@@ -159,7 +159,7 @@ impl Default for ProtocolConfig {
             max_scrape_torrents: 255,
             max_offers: 10,
             peer_announce_interval: 120,
-            jitter_interval: 0,
+            announce_interval_max_jitter: 0,
         }
     }
 }
