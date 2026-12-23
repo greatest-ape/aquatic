@@ -20,6 +20,7 @@
 
 * Implement optional full scrape exports (information on how many seeders and
   leechers are tracked for each info hash) to a text file 
+* Implement optional random announce interval jitter
 
 #### Changed
 
