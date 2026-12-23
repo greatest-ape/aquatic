@@ -9,6 +9,7 @@ use aquatic_ws_protocol::outgoing::{
     OutMessage, ScrapeResponse, ScrapeStatistics,
 };
 use hashbrown::HashMap;
+use indexmap::IndexSet;
 use rand::rngs::SmallRng;
 
 use aquatic_common::{IndexMap, SecondsSinceServerStart, ServerStartInstant};
@@ -327,6 +328,8 @@ impl TorrentMap {
 #[derive(Default)]
 struct TorrentData {
     peers: IndexMap<PeerId, Peer>,
+    /// Peer ids eligible to receive offers from seeders.
+    leechers: IndexSet<PeerId>,
     num_seeders: usize,
 }
 
@@ -360,11 +363,15 @@ impl TorrentData {
                 PeerStatus::Leeching => {
                     let peer = entry.get_mut();
 
-                    if peer.seeder {
-                        self.num_seeders -= 1;
+                    if request.event != Some(AnnounceEvent::Paused) || !peer.seeder {
+                        if peer.seeder {
+                            self.num_seeders -= 1;
+                        }
+
+                        peer.seeder = false;
+                        self.leechers.insert(request.peer_id);
                     }
 
-                    peer.seeder = false;
                     peer.valid_until = valid_until;
                 }
                 PeerStatus::Seeding => {
@@ -376,12 +383,15 @@ impl TorrentData {
 
                     peer.seeder = true;
                     peer.valid_until = valid_until;
+                    self.leechers.swap_remove(&request.peer_id);
                 }
                 PeerStatus::Stopped => {
                     let peer = entry.swap_remove();
 
                     if peer.seeder {
                         self.num_seeders -= 1;
+                    } else {
+                        self.leechers.swap_remove(&request.peer_id);
                     }
 
                     #[cfg(feature = "metrics")]
@@ -399,6 +409,7 @@ impl TorrentData {
                     };
 
                     entry.insert(peer);
+                    self.leechers.insert(request.peer_id);
 
                     #[cfg(feature = "metrics")]
                     peer_gauge.increment(1.0)
@@ -439,14 +450,39 @@ impl TorrentData {
         out_messages: &mut Vec<(OutMessageMeta, OutMessage)>,
     ) {
         let max_num_peers_to_take = offers.len().min(config.protocol.max_offers);
+        let sender_is_seeder = self.peers.get(&sender_peer_id).is_some_and(|peer| peer.seeder);
 
-        let offer_receivers: Vec<(PeerId, ConnectionId, ConsumerId)> = extract_response_peers(
-            rng,
-            &self.peers,
-            max_num_peers_to_take,
-            sender_peer_id,
-            |peer_id, peer| (*peer_id, peer.connection_id, peer.consumer_id),
-        );
+        let offer_receivers: Vec<(PeerId, ConnectionId, ConsumerId)> = if sender_is_seeder {
+            extract_leechers(rng, &self.leechers, max_num_peers_to_take)
+                .into_iter()
+                .filter_map(|peer_id| {
+                    self.peers.get(&peer_id).map(|peer| {
+                        (peer_id, peer.connection_id, peer.consumer_id)
+                    })
+                })
+                .collect()
+        } else {
+            extract_response_peers(
+                rng,
+                &self.peers,
+                max_num_peers_to_take,
+                sender_peer_id,
+                |peer_id, peer| (*peer_id, peer.connection_id, peer.consumer_id),
+            )
+        };
+
+        #[cfg(feature = "metrics")]
+        if sender_is_seeder {
+            let requested = offers
+                .len()
+                .min(config.protocol.max_offers)
+                .min(self.peers.len().saturating_sub(1));
+            let skipped = requested.saturating_sub(offer_receivers.len());
+            if skipped > 0 {
+                ::metrics::counter!("aquatic_seeder_offers_skipped_total")
+                    .increment(skipped as u64);
+            }
+        }
 
         if let Some(peer) = self.peers.get_mut(&sender_peer_id) {
             for (
@@ -555,6 +591,8 @@ impl TorrentData {
         if let Some(peer) = self.peers.swap_remove(&peer_id) {
             if peer.seeder {
                 self.num_seeders -= 1;
+            } else {
+                self.leechers.swap_remove(&peer_id);
             }
 
             #[cfg(feature = "metrics")]
@@ -576,6 +614,7 @@ impl TorrentData {
 
             keep
         });
+        self.leechers.retain(|peer_id| self.peers.contains_key(peer_id));
 
         self.peers.shrink_to_fit();
 
@@ -613,12 +652,43 @@ impl PeerStatus {
     fn from_event_and_bytes_left(event: AnnounceEvent, opt_bytes_left: Option<i64>) -> Self {
         if let AnnounceEvent::Stopped = event {
             Self::Stopped
+        } else if let AnnounceEvent::Paused = event {
+            Self::Leeching
+        } else if let AnnounceEvent::Completed = event {
+            Self::Seeding
         } else if let Some(0) = opt_bytes_left {
             Self::Seeding
         } else {
             Self::Leeching
         }
     }
+}
+
+/// Uniformly select distinct incomplete peers for offers sent by a seeder.
+fn extract_leechers(
+    rng: &mut SmallRng,
+    leechers: &IndexSet<PeerId>,
+    max_num_peers_to_take: usize,
+) -> Vec<PeerId> {
+    let len = leechers.len();
+    let count = len.min(max_num_peers_to_take);
+    if count == 0 {
+        return Vec::new();
+    }
+    if count == len {
+        return leechers.iter().copied().collect();
+    }
+
+    // Floyd's algorithm: sample distinct positions without scanning the swarm.
+    let mut chosen = Vec::with_capacity(count);
+    for j in len - count..len {
+        let t = rng.random_range(0..=j);
+        chosen.push(if chosen.contains(&t) { j } else { t });
+    }
+    chosen
+        .into_iter()
+        .map(|index| *leechers.get_index(index).expect("sampled leecher index"))
+        .collect()
 }
 
 /// Extract response peers
@@ -755,5 +825,94 @@ mod tests {
         let unique: HashSet<_> = response_peers.iter().copied().collect();
 
         assert_eq!(response_peers.len(), unique.len(),);
+    }
+}
+
+
+#[cfg(test)]
+mod seeder_offer_tests {
+    use super::*;
+    use rand::{make_rng, rngs::SmallRng};
+    use slotmap::Key;
+
+    #[test]
+    fn seeder_offer_selection_contains_only_incomplete_peers() {
+        let mut leechers = IndexSet::new();
+        leechers.insert(PeerId([1; 20]));
+        leechers.insert(PeerId([2; 20]));
+        let mut rng: SmallRng = make_rng();
+
+        let selected = extract_leechers(&mut rng, &leechers, 10);
+        assert_eq!(selected.len(), 2);
+        assert!(selected.iter().all(|peer_id| leechers.contains(peer_id)));
+    }
+
+    #[test]
+    fn paused_partial_seed_is_incomplete_even_when_left_is_zero() {
+        assert_eq!(
+            PeerStatus::from_event_and_bytes_left(AnnounceEvent::Paused, Some(0)),
+            PeerStatus::Leeching
+        );
+    }
+
+    #[test]
+    fn completed_event_is_seeding_even_when_left_is_nonzero() {
+        assert_eq!(
+            PeerStatus::from_event_and_bytes_left(AnnounceEvent::Completed, Some(100)),
+            PeerStatus::Seeding
+        );
+    }
+
+    #[test]
+    fn paused_announce_preserves_existing_seeder_status() {
+        let peer_id = PeerId([1; 20]);
+        let connection_id = ConnectionId::null();
+        let start = ServerStartInstant::new();
+        let mut torrent = TorrentData {
+            peers: IndexMap::from_iter([(
+                peer_id,
+                Peer {
+                    consumer_id: ConsumerId(0),
+                    connection_id,
+                    seeder: true,
+                    valid_until: ValidUntil::new(start, 180).unwrap(),
+                    expecting_answers: Default::default(),
+                },
+            )]),
+            leechers: IndexSet::new(),
+            num_seeders: 1,
+        };
+        let request = AnnounceRequest {
+            action: AnnounceAction::Announce,
+            info_hash: InfoHash([2; 20]),
+            peer_id,
+            bytes_left: Some(0),
+            event: Some(AnnounceEvent::Paused),
+            offers: None,
+            numwant: None,
+            answer: None,
+            answer_to_peer_id: None,
+            answer_offer_id: None,
+        };
+        let meta = InMessageMeta {
+            out_message_consumer_id: ConsumerId(0),
+            connection_id,
+            ip_version: IpVersion::V4,
+            pending_scrape_id: None,
+        };
+
+        torrent.insert_or_update_peer(
+            &Config::default(),
+            start,
+            meta,
+            &request,
+            #[cfg(feature = "metrics")]
+            &::metrics::gauge!("test_aquatic_peers"),
+        );
+
+        assert_eq!(torrent.num_seeders, 1);
+        assert_eq!(torrent.num_leechers(), 0);
+        assert!(!torrent.leechers.contains(&peer_id));
+        assert!(torrent.peers[&peer_id].seeder);
     }
 }
